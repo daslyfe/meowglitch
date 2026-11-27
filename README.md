@@ -30,9 +30,12 @@ The desktop app serves the files from a private `app://` origin, so your saved f
 ## Using it
 
 - **Open, drop or paste** an image to start. `>>ADD LAYER` (or dropping more files) stacks images on top.
+- **Projects:** `>>SAVE PROJECT` saves everything (canvas, layers, every FX setting, export settings, with the source images embedded) to a `.meowglitch` file; `>>OPEN PROJECT` (or dropping/opening a `.meowglitch` file) brings it back. After the first save, saving writes over the same file; Cmd+Shift+S saves a copy elsewhere.
+- **Canvas size:** click the `DOC:WxH` readout in the top bar and type a new size (`1920x1080`, Enter applies, Esc cancels). The canvas grows or shrinks around its centre. With nothing open, this makes a blank canvas.
+- **Right-click** a layer (in the list or on the canvas) for its actions: duplicate, hide, restack, center, cover, canvas to layer, reset FX, delete. Right-clicking anywhere else gives the canvas and project actions.
 - **Browser:** `>>ADD FOLDER` adds a folder of images to the left pane. Expand folders, click an image to preview it at the bottom, then double-click, press Enter or drag it onto the canvas to add it as a layer (Shift+Enter or `>>OPEN` starts a new image from it). Star images or folders with `*` and find them in `STARRED`; images you've added show up in `RECENT`. The search box looks through every added folder. In Chrome and Edge, folders and stars are remembered between visits (you may be asked to grant access again after a restart); other browsers keep folders for the session only. `>>BROWSER` in the top bar shows or hides the pane.
 - **Text:** `>>ADD TEXT` adds a text layer (and a 1920x1080 canvas if nothing is open). Edit it under `// TEXT` in the layer panel: the text itself (multi-line), font, size, colour, alignment, line height, letter spacing and an outline. Text layers take blend modes, trim, rotate and every FX like any other layer, and render at 2x so they stay sharp in larger exports. `>>LOAD FONT` adds any .ttf, .otf, .woff or .woff2 from your computer; loaded fonts are remembered.
-- **Layers:** drag a row in the layer list to restack it. Each layer has blend mode, opacity, scale, rotate, position, trim (left, right, top, bottom) and a colour key that turns a picked colour transparent, with bias and softness.
+- **Layers:** drag a row in the layer list to restack it. `>>DUPLICATE` (Cmd+D) copies the selected layer, settings and all, just above it. Each layer has blend mode, opacity, scale, rotate, position, trim (left, right, top, bottom) and a colour key that turns a picked colour transparent, with bias and softness.
 - **FX:** the `LAYER FX` tab edits the selected layer's chain, which runs before the layer is blended. The `MASTER FX` tab runs on the finished composite.
 - Every menu with options has `[<]` `[>]` buttons to step through them without opening it.
 - Double-click a slider to reset it. Click a module's title to fold it; `>>FOLD` folds them all.
@@ -47,6 +50,10 @@ The desktop app serves the files from a private `app://` origin, so your saved f
 | Shift + click canvas | Set the blur focus point |
 | Hold `\` (or `>>HOLD TO COMPARE`) | Show the image without FX |
 | Esc | Cancel colour-key picking |
+| Cmd/Ctrl + S | Save the project (Shift: save as) |
+| Cmd/Ctrl + O | Open a project |
+| Cmd/Ctrl + D | Duplicate the selected layer |
+| Right-click | Layer and canvas menu |
 | Up / Down (browser) | Move through the file tree and preview |
 | Right / Left (browser) | Open or close a folder |
 | Enter (browser) | Add the image as a layer (Shift: open as new) |
@@ -81,6 +88,8 @@ Bundled for text layers, in `fonts/text/` (Latin subsets), with their licences i
 - `app.js`: state, WebGL pipeline, shaders and UI
 - `browser.js`: the file browser (folders, stars, recent, search, preview)
 - `text.js`: text layers and font loading
+- `project.js`: saving and opening `.meowglitch` projects
+- `menu.js`: the right-click menu
 - `electron/main.js`, `package.json`: the desktop app shell and build config
 - `assets/icon.png`: app icon (`Reality_Sea-22` from the Meow Terminal design system)
 - `app.css`: layout on top of the design system

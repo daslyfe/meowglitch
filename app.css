@@ -566,3 +566,59 @@ input[type='range']:hover::-moz-range-thumb {
   border-color: var(--accent);
   outline: none;
 }
+
+/* Canvas size readout: click to edit */
+.doc-size {
+  cursor: text;
+}
+
+.doc-size:hover {
+  color: var(--accent);
+}
+
+.window-bar .doc-input {
+  flex: none;
+  width: 14ch;
+  font-size: 14px;
+}
+
+/* Right-click menu */
+.ctx-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 220px;
+  padding: var(--space-4) 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.ctx-item {
+  display: flex;
+  width: 100%;
+  gap: var(--space-12);
+  padding: var(--space-2) var(--space-12);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ctx-item:hover:not(:disabled),
+.ctx-item:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
+
+.ctx-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.ctx-keys {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.ctx-sep {
+  margin: var(--space-4) 0;
+  border-top: 1px solid var(--border);
+}

@@ -22,6 +22,8 @@
       "app.js",
       "browser.js",
       "text.js",
+      "project.js",
+      "menu.js",
       "app.css",
       "css/**",
       "fonts/**",

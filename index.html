@@ -18,7 +18,10 @@
         <button class="btn" id="add">&gt;&gt;ADD LAYER</button>
         <button class="btn" id="addText">&gt;&gt;ADD TEXT</button>
         <span class="spacer"></span>
-        <span class="readout" id="docReadout">DOC:--</span>
+        <button class="readout doc-size" id="docReadout" title="Click to resize the canvas (or make a blank one)">DOC:--</button>
+        <input class="bar-input doc-input" id="docInput" placeholder="WxH" aria-label="Canvas size, width x height in pixels" spellcheck="false" autocomplete="off" hidden>
+        <button class="btn" id="openProject" title="Open a saved project (Cmd+O)">&gt;&gt;OPEN PROJECT</button>
+        <button class="btn" id="saveProject" title="Save the project (Cmd+S, Cmd+Shift+S to save as)" disabled>&gt;&gt;SAVE PROJECT</button>
         <button class="btn" id="export" disabled>&gt;&gt;EXPORT</button>
       </div>
     </div>
@@ -75,6 +78,7 @@
                 <button class="btn" id="layerCover">&gt;&gt;COVER</button>
               </div>
               <div class="row wrap">
+                <button class="btn" id="layerDuplicate" title="Copy this layer (Cmd+D)">&gt;&gt;DUPLICATE</button>
                 <button class="btn" id="layerFit" title="Resize the canvas to this layer">&gt;&gt;CANVAS TO LAYER</button>
                 <button class="btn" id="layerDelete">&gt;&gt;DELETE</button>
               </div>
@@ -145,12 +149,15 @@
     </section>
   </div>
 
-  <input type="file" id="fileOpen" accept="image/*" hidden>
+  <input type="file" id="fileOpen" accept="image/*,.meowglitch" hidden>
+  <input type="file" id="projectPick" accept=".meowglitch,application/json" hidden>
   <input type="file" id="fileAdd" accept="image/*" multiple hidden>
   <input type="file" id="folderPick" webkitdirectory multiple hidden>
   <input type="file" id="fontPick" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>
   <script src="app.js"></script>
   <script src="browser.js"></script>
   <script src="text.js"></script>
+  <script src="project.js"></script>
+  <script src="menu.js"></script>
 </body>
 </html>

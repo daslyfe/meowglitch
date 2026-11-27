@@ -1910,6 +1910,7 @@ function refreshAll() {
   $('stageEmpty').hidden = has;
   $('export').disabled = !has;
   $('docReadout').textContent = has ? `DOC:${state.doc.w}x${state.doc.h}` : 'DOC:--';
+  $('saveProject').disabled = !has;
   if (!has) $('viewReadout').textContent = 'VIEW:--';
   renderLayerList();
   syncLayerProps();
@@ -1924,9 +1925,12 @@ function refreshAll() {
 ------------------------------------------------------------------ */
 
 async function loadFiles(files, replace) {
+  const proj = [...files].find(isProjectFile);
+  if (proj) { openProjectFile(proj); return; } // see project.js
   files = [...files].filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(f.name));
   if (!files.length) return;
   if (replace) {
+    setProject(null, null); // a new image is a new project (see project.js)
     state.layers.forEach((l) => l.bmp.close?.());
     state.layers = [];
     state.doc = null;
@@ -1940,7 +1944,7 @@ async function loadFiles(files, replace) {
       setStatus('! COULD NOT READ ' + (file.name || 'IMAGE').toUpperCase(), true);
       continue;
     }
-    addLayer(bmp, file.name || 'pasted image');
+    addLayer(bmp, file.name || 'pasted image', file);
   }
   refreshAll();
 }
@@ -1955,8 +1959,10 @@ function makeLayer(bmp, name) {
   };
 }
 
-function addLayer(bmp, name) {
+// `src` is the original file, kept so a saved project can embed it as is.
+function addLayer(bmp, name, src = null) {
   const l = makeLayer(bmp, name);
+  l.src = src;
   if (!state.doc) {
     state.doc = { w: bmp.width, h: bmp.height, name };
   } else {
@@ -1995,6 +2001,87 @@ function deleteLayer() {
   state.sel = next ? next.id : null;
   if (!state.layers.length) state.doc = null;
   refreshAll();
+}
+
+// A copy of a layer, stacked just above it, with its own bitmap and settings.
+async function duplicateLayer(id = state.sel) {
+  const i = state.layers.findIndex((l) => l.id === id);
+  if (i < 0) return;
+  const o = state.layers[i];
+  const l = { ...o, id: nextId++, fx: structuredClone(o.fx), key: { ...o.key }, textTok: 0 };
+  if (o.type === 'text') {
+    l.text = { ...o.text };
+    drawText(l); // see text.js
+  } else {
+    try {
+      l.bmp = await createImageBitmap(o.bmp);
+    } catch {
+      setStatus('! COULD NOT DUPLICATE ' + o.name.toUpperCase(), true);
+      return;
+    }
+    l.name = o.name + ' COPY';
+  }
+  const at = state.layers.indexOf(o); // the stack may have changed while waiting
+  state.layers.splice(at < 0 ? state.layers.length : at + 1, 0, l);
+  state.sel = l.id;
+  renderLayerList();
+  syncLayerProps();
+  syncFx();
+  requestRender();
+  setStatus('> DUPLICATED ' + o.name.toUpperCase());
+}
+
+const DOC_MAX = 16384;
+
+// Resizes the canvas about its centre; layers keep their place on screen.
+// With no canvas yet, this makes a blank one.
+function resizeCanvas(w, h) {
+  w = clamp(Math.round(w), 1, DOC_MAX);
+  h = clamp(Math.round(h), 1, DOC_MAX);
+  if (!state.doc) {
+    state.doc = { w, h, name: 'untitled' };
+  } else {
+    const dx = Math.round((w - state.doc.w) / 2), dy = Math.round((h - state.doc.h) / 2);
+    for (const l of state.layers) { l.x += dx; l.y += dy; }
+    state.doc.w = w;
+    state.doc.h = h;
+  }
+  refreshAll();
+  setStatus(`> CANVAS RESIZED TO ${w}x${h}`);
+}
+
+// The DOC:WxH readout turns into an input when clicked.
+function editCanvasSize() {
+  const btn = $('docReadout'), inp = $('docInput');
+  inp.value = state.doc ? `${state.doc.w}x${state.doc.h}` : '';
+  inp.classList.remove('invalid');
+  btn.hidden = true;
+  inp.hidden = false;
+  inp.focus();
+  inp.select();
+  setStatus('> TYPE WIDTH x HEIGHT IN PIXELS // ENTER APPLIES // ESC CANCELS', false, true);
+}
+
+function parseSize(v) {
+  const m = v.trim().match(/^(\d+)\s*(?:[x×*,]|\s)\s*(\d+)$/i);
+  if (!m) return null;
+  const w = +m[1], h = +m[2];
+  return w >= 1 && h >= 1 && w <= DOC_MAX && h <= DOC_MAX ? [w, h] : null;
+}
+
+function closeCanvasSize(apply) {
+  const btn = $('docReadout'), inp = $('docInput');
+  if (inp.hidden) return;
+  const size = parseSize(inp.value);
+  if (apply && !size) {
+    inp.classList.add('invalid');
+    setStatus(`! ENTER A SIZE LIKE 1920x1080 (1 TO ${DOC_MAX} PX A SIDE)`, true, true);
+    return;
+  }
+  inp.hidden = true;
+  btn.hidden = false;
+  if (apply && (!state.doc || size[0] !== state.doc.w || size[1] !== state.doc.h)) resizeCanvas(...size);
+  else idleStatus();
 }
 
 function canvasToLayer() {
@@ -2040,6 +2127,7 @@ function updateOut() {
   $('outReadout').title = capped ? 'Capped at the largest image this GPU and browser can render' : '';
 }
 
+let exportUI = [];
 function buildExport() {
   const root = $('exportControls');
   const fmt = makePicker('FORMAT', ['PNG', 'JPG'], () => state.format, (v) => (state.format = v), () => { updateOut(); syncQ(); });
@@ -2048,6 +2136,7 @@ function buildExport() {
   syncQ();
   const sc = makeSlider({ label: 'SCALE %', min: 10, max: 400, def: 100 }, () => state.outScale, (v) => { state.outScale = v; updateOut(); });
   root.append(fmt.el, q.el, sc.el);
+  exportUI = [fmt, q, sc, { update: syncQ }];
 }
 
 async function exportImage() {
@@ -2122,7 +2211,7 @@ function pickKeyColour(e, rect) {
 }
 
 view.addEventListener('pointerdown', (e) => {
-  if (!state.doc) return;
+  if (!state.doc || e.button !== 0) return;
   const rect = view.getBoundingClientRect();
   if (picking) { pickKeyColour(e, rect); return; }
   if (e.shiftKey) {
@@ -2167,7 +2256,12 @@ $('compare').addEventListener('pointerdown', () => setCompare(true));
 const typing = (t) => t instanceof HTMLElement && t.matches('input, select, textarea');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && picking) { setPicking(false); return; }
+  const mod = (e.metaKey || e.ctrlKey) && !e.altKey;
+  const k = e.key.toLowerCase();
+  if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; } // see project.js
+  if (mod && k === 'o' && !e.shiftKey) { e.preventDefault(); openProject(); return; }
   if (typing(e.target)) return;
+  if (mod && k === 'd' && !e.shiftKey) { e.preventDefault(); duplicateLayer(); return; }
   if (e.key === '\\') { setCompare(true); e.preventDefault(); return; }
   const l = selLayer();
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -2219,6 +2313,14 @@ $('layerCenter').addEventListener('click', () => { const l = selLayer(); if (l) 
 $('layerCover').addEventListener('click', () => { const l = selLayer(); if (l) { coverLayer(l); syncLayerProps(); requestRender(); } });
 $('layerFit').addEventListener('click', canvasToLayer);
 $('layerDelete').addEventListener('click', deleteLayer);
+$('layerDuplicate').addEventListener('click', () => duplicateLayer());
+$('docReadout').addEventListener('click', editCanvasSize);
+$('docInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); closeCanvasSize(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeCanvasSize(false); }
+});
+$('docInput').addEventListener('input', () => $('docInput').classList.toggle('invalid', !parseSize($('docInput').value) && $('docInput').value.trim() !== ''));
+$('docInput').addEventListener('blur', () => closeCanvasSize(!!parseSize($('docInput').value)));
 
 buildFx();
 buildLayerControls();
@@ -2229,7 +2331,7 @@ try {
   refreshAll();
 } catch (err) {
   console.error(err);
-  $('open').disabled = $('add').disabled = $('openEmpty').disabled = true;
+  $('open').disabled = $('add').disabled = $('openEmpty').disabled = $('openProject').disabled = true;
   setStatus('! WEBGL2 IS UNAVAILABLE IN THIS BROWSER', true, true);
 }
 
