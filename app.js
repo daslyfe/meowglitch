@@ -1281,7 +1281,9 @@ function requestRender() {
   if (raf || !state.doc) return;
   raf = requestAnimationFrame(() => {
     raf = 0;
-    if (state.doc) renderAt(state.previewScale);
+    if (!state.doc) return;
+    renderAt(state.previewScale);
+    drawOverlay(); // selection handles, preview only (see sketch.js)
   });
 }
 
@@ -1800,7 +1802,7 @@ function syncLayerProps() {
   const l = selLayer();
   $('layerProps').hidden = !l;
   $('layerEmpty').hidden = !!l || !state.layers.length;
-  if (l) layerUI.forEach((u) => u.update());
+  layerUI.forEach((u) => { if (l || u.always) u.update(); });
 }
 
 function selectLayer(id) {
@@ -2012,6 +2014,12 @@ async function duplicateLayer(id = state.sel) {
   if (o.type === 'text') {
     l.text = { ...o.text };
     drawText(l); // see text.js
+  } else if (o.type === 'sketch' || o.type === 'vector') {
+    l.sketch = structuredClone(o.sketch);
+    l.hist = [];
+    l.bmp = null;
+    drawSketch(l); // see sketch.js
+    l.name = o.name + ' COPY';
   } else {
     try {
       l.bmp = await createImageBitmap(o.bmp);
@@ -2214,6 +2222,7 @@ view.addEventListener('pointerdown', (e) => {
   if (!state.doc || e.button !== 0) return;
   const rect = view.getBoundingClientRect();
   if (picking) { pickKeyColour(e, rect); return; }
+  if (sketchDown(e, rect)) return; // see sketch.js
   if (e.shiftKey) {
     const fx = curFx();
     if (!fx) { setStatus('! SELECT A LAYER OR THE MASTER FX TAB FIRST', true); return; }
@@ -2267,6 +2276,7 @@ document.addEventListener('keydown', (e) => {
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (l && d && !e.metaKey && !e.ctrlKey) {
     const step = e.shiftKey ? 10 : 1;
+    if (nudgeShape(d[0] * step, d[1] * step)) { e.preventDefault(); return; } // see sketch.js
     l.x = Math.round(l.x + d[0] * step);
     l.y = Math.round(l.y + d[1] * step);
     syncLayerProps();

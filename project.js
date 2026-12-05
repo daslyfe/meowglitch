@@ -3,8 +3,8 @@
 /* ------------------------------------------------------------------
    Projects. A .meowglitch file is JSON: the canvas, every layer's
    settings, the master FX and export settings, with each source image
-   embedded once (as its original file, base64). Text layers are stored
-   as their settings and redrawn on open.
+   embedded once (as its original file, base64). Text, sketch and vector
+   layers are stored as their settings or shapes and redrawn on open.
    Shares globals with app.js, browser.js and text.js.
 ------------------------------------------------------------------ */
 
@@ -40,12 +40,16 @@ async function serializeProject() {
   const index = new Map(); // blob -> images[] index, so duplicates share one copy
   const layers = [];
   for (const l of state.layers) {
-    const o = { type: l.type === 'text' ? 'text' : 'image' };
+    const o = { type: ['text', 'sketch', 'vector'].includes(l.type) ? l.type : 'image' };
     for (const k of LAYER_KEYS) o[k] = l[k];
     o.key = { ...l.key };
     o.fx = l.fx;
     if (o.type === 'text') {
       o.text = { ...l.text };
+      o.w = l.w;
+      o.h = l.h;
+    } else if (o.type === 'sketch' || o.type === 'vector') {
+      o.sketch = { shapes: l.sketch.shapes };
       o.w = l.w;
       o.h = l.h;
     } else {
@@ -93,6 +97,12 @@ async function loadProjectData(json) {
       l.text = { ...o.text };
       l.w = o.w || 1;
       l.h = o.h || 1;
+    } else if (o.type === 'sketch' || o.type === 'vector') {
+      l = makeLayer(document.createElement('canvas'), o.type.toUpperCase());
+      l.type = o.type;
+      l.sketch = { shapes: Array.isArray(o.sketch?.shapes) ? o.sketch.shapes : [] };
+      l.w = o.w || p.doc.w;
+      l.h = o.h || p.doc.h;
     } else {
       const src = blobs[o.image];
       if (!src) continue;
@@ -104,6 +114,7 @@ async function loadProjectData(json) {
     Object.assign(l.key, o.key);
     l.fx = mergeFx(o.fx, false);
     if (l.type === 'text') drawText(l); // keeps the saved centre
+    if (l.sketch) { l.hist = []; l.sketch.lastPen = lastPenOf(l); drawSketch(l); }
     layers.push(l);
   }
 

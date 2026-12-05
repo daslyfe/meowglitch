@@ -35,6 +35,8 @@ The desktop app serves the files from a private `app://` origin, so your saved f
 - **Right-click** a layer (in the list or on the canvas) for its actions: duplicate, hide, restack, center, cover, canvas to layer, reset FX, delete. Right-clicking anywhere else gives the canvas and project actions.
 - **Browser:** `>>ADD FOLDER` adds a folder of images to the left pane. Expand folders, click an image to preview it at the bottom, then double-click, press Enter or drag it onto the canvas to add it as a layer (Shift+Enter or `>>OPEN` starts a new image from it). Star images or folders with `*` and find them in `STARRED`; images you've added show up in `RECENT`. The search box looks through every added folder. In Chrome and Edge, folders and stars are remembered between visits (you may be asked to grant access again after a restart); other browsers keep folders for the session only. `>>BROWSER` in the top bar shows or hides the pane.
 - **Text:** `>>ADD TEXT` adds a text layer (and a 1920x1080 canvas if nothing is open). Edit it under `// TEXT` in the layer panel: the text itself (multi-line), font, size, colour, alignment, line height, letter spacing and an outline. Text layers take blend modes, trim, rotate and every FX like any other layer, and render at 2x so they stay sharp in larger exports. `>>LOAD FONT` adds any .ttf, .otf, .woff or .woff2 from your computer; loaded fonts are remembered.
+- **Sketch:** `>>ADD SKETCH` adds a canvas-sized layer to draw on (and a 1920x1080 canvas if nothing is open). Pick a tool under `// SKETCH`: `PEN` draws freehand, `LINE` draws a straight line, `BOX` draws a rectangle (optionally filled), and `MOVE` drags the layer as usual. **Shift** changes each tool: with the pen it draws a straight line, from the last pen point on a Shift+click or from where you pressed Shift mid-stroke; with the line it snaps the angle to 15° steps; with the box it makes a square. Each shape keeps the colour and width it was drawn with. `>>UNDO` (Cmd+Z) steps back, `>>CLEAR` removes every shape. Sketch layers take blend modes, trim, rotate and every FX, and are saved in projects as shapes.
+- **Vector:** `>>ADD VECTOR` adds a layer with the same pen, line and box tools, plus `SELECT` (V) to edit shapes after they are drawn. Click a shape to select it; drag it to move it (Shift keeps it level or plumb, Alt drags a copy); drag a corner or edge handle to resize it (Shift keeps its proportions), or a line's end handle to move that end (Shift snaps to 15°). Arrow keys nudge the selected shape, Delete removes it, Esc deselects, and changing the colour, width or fill changes it. Drag empty space to move the whole layer. Cmd+Z undoes edits as well as new shapes.
 - **Layers:** drag a row in the layer list to restack it. `>>DUPLICATE` (Cmd+D) copies the selected layer, settings and all, just above it. Each layer has blend mode, opacity, scale, rotate, position, trim (left, right, top, bottom) and a colour key that turns a picked colour transparent, with bias and softness.
 - **FX:** the `LAYER FX` tab edits the selected layer's chain, which runs before the layer is blended. The `MASTER FX` tab runs on the finished composite.
 - Every menu with options has `[<]` `[>]` buttons to step through them without opening it.
@@ -48,6 +50,12 @@ The desktop app serves the files from a private `app://` origin, so your saved f
 | Drag on canvas | Move the selected layer |
 | Arrow keys (Shift for 10px) | Nudge the selected layer |
 | Shift + click canvas | Set the blur focus point |
+| P / L / B / V (sketch or vector layer) | Pen / line / box / move (sketch) or select (vector) |
+| Shift while drawing | Pen: straight line // Line: snap to 15° // Box: square |
+| Cmd/Ctrl + Z (sketch or vector layer) | Undo the last change on the layer |
+| Delete (vector) | Remove the selected shape |
+| Alt + drag (vector) | Move a copy of the shape |
+| Esc while drawing | Cancel the shape |
 | Hold `\` (or `>>HOLD TO COMPARE`) | Show the image without FX |
 | Esc | Cancel colour-key picking |
 | Cmd/Ctrl + S | Save the project (Shift: save as) |

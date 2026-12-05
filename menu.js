@@ -97,6 +97,8 @@ function canvasItems() {
     { label: has ? 'RESIZE CANVAS' : 'NEW BLANK CANVAS', act: editCanvasSize },
     { label: 'ADD LAYER', act: () => $('fileAdd').click() },
     { label: 'ADD TEXT', act: addTextLayer },
+    { label: 'ADD SKETCH', act: addSketchLayer },
+    { label: 'ADD VECTOR', act: addVectorLayer },
     '-',
     { label: 'OPEN IMAGE', act: () => $('fileOpen').click() },
     { label: 'OPEN PROJECT', keys: MOD + 'O', act: openProject },

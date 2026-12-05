@@ -22,6 +22,7 @@
       "app.js",
       "browser.js",
       "text.js",
+      "sketch.js",
       "project.js",
       "menu.js",
       "app.css",

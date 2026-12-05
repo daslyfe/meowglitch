@@ -17,6 +17,8 @@
         <button class="btn" id="open">&gt;&gt;OPEN</button>
         <button class="btn" id="add">&gt;&gt;ADD LAYER</button>
         <button class="btn" id="addText">&gt;&gt;ADD TEXT</button>
+        <button class="btn" id="addSketch" title="A layer to draw on with pen, line and box tools">&gt;&gt;ADD SKETCH</button>
+        <button class="btn" id="addVector" title="A layer of shapes you can select, move and resize after drawing">&gt;&gt;ADD VECTOR</button>
         <span class="spacer"></span>
         <button class="readout doc-size" id="docReadout" title="Click to resize the canvas (or make a blank one)">DOC:--</button>
         <input class="bar-input doc-input" id="docInput" placeholder="WxH" aria-label="Canvas size, width x height in pixels" spellcheck="false" autocomplete="off" hidden>
@@ -86,6 +88,10 @@
             <section class="section" id="textSection" hidden>
               <h3>// TEXT</h3>
               <div id="textControls"></div>
+            </section>
+            <section class="section" id="sketchSection" hidden>
+              <h3 id="sketchTitle">// SKETCH</h3>
+              <div id="sketchControls"></div>
             </section>
             <section class="section">
               <h3>// TRIM</h3>
@@ -157,6 +163,7 @@
   <script src="app.js"></script>
   <script src="browser.js"></script>
   <script src="text.js"></script>
+  <script src="sketch.js"></script>
   <script src="project.js"></script>
   <script src="menu.js"></script>
 </body>
