@@ -112,6 +112,7 @@
         <nav class="panel-tabs"><button class="selected" tabindex="-1">CANVAS</button></nav>
         <div class="panel-controls">
           <span class="readout" id="viewReadout">VIEW:--</span>
+          <button class="btn" id="viewFit" disabled title="Fit the canvas in the pane. Pinch or Cmd+scroll to zoom, two-finger scroll to pan">&gt;&gt;FIT</button>
           <button class="btn" id="compare" title="Hold to see the image without FX (or hold \)">&gt;&gt;HOLD TO COMPARE</button>
         </div>
       </header>
@@ -160,6 +161,7 @@
   <input type="file" id="fileAdd" accept="image/*" multiple hidden>
   <input type="file" id="folderPick" webkitdirectory multiple hidden>
   <input type="file" id="fontPick" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>
+  <script src="viewer.js"></script>
   <script src="app.js"></script>
   <script src="browser.js"></script>
   <script src="text.js"></script>

@@ -48,6 +48,8 @@ The desktop app serves the files from a private `app://` origin, so your saved f
 | Key | Action |
 | --- | --- |
 | Drag on canvas | Move the selected layer |
+| Pinch, or Cmd + scroll, on canvas | Zoom in and out around the pointer |
+| Two-finger scroll on canvas | Pan, once zoomed in (`>>FIT` shows the whole canvas again) |
 | Arrow keys (Shift for 10px) | Nudge the selected layer |
 | Shift + click canvas | Set the blur focus point |
 | P / L / B / V (sketch or vector layer) | Pen / line / box / move (sketch) or select (vector) |
@@ -77,8 +79,10 @@ Modules run top to bottom in this order.
 | Displacement | **Wave** (sine, square, triangle, saw, noise), **Displace** (luma, noise, blocks), **Slice**, **Fragment** |
 | Corruption | **Databend** (byte-stream shifts and channel rotation), **Datamosh**, **JPEG** (real 8x8 DCT with quantisation and corrupted blocks), **Pixel Sort** |
 | Color | **Posterize** (with ordered dither), **Circuit Bend** |
-| Optics | **Blur** (gaussian, lens, motion, zoom, spin, tilt-shift), **Feedback** |
-| Analog | **VHS**, **Interference**, **Chromatic Aberration**, **Scanlines**, **Grain**, **CRT** |
+| Optics | **Blur** (gaussian, lens, motion, zoom, spin, tilt-shift), **Feedback**, **Vignette** (corners or sides, each with its own amount, in any colour) |
+| Analog | **VHS**, **Interference**, **Chromatic Aberration**, **Scanlines**, **Grain**, **CRT** (vertical or horizontal lines) |
+
+On a layer, `CENTER ON` in Vignette and CRT fits the effect to the canvas or to the layer's own trimmed box, so it moves, scales and turns with it.
 
 Sizes are relative to the image's long edge, so the preview and the full-resolution export match. Datamosh and feedback are still-image takes on what are normally video effects.
 
@@ -94,6 +98,7 @@ Bundled for text layers, in `fonts/text/` (Latin subsets), with their licences i
 
 - `index.html`: markup
 - `app.js`: state, WebGL pipeline, shaders and UI
+- `viewer.js`: canvas zoom and pan (the design system's Viewer component, unmodified)
 - `browser.js`: the file browser (folders, stars, recent, search, preview)
 - `text.js`: text layers and font loading
 - `project.js`: saving and opening `.meowglitch` projects

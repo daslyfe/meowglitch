@@ -19,6 +19,7 @@
     },
     "files": [
       "index.html",
+      "viewer.js",
       "app.js",
       "browser.js",
       "text.js",

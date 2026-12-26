@@ -163,6 +163,24 @@ const FX_DEFS = [
     ],
   },
   {
+    id: 'vignette', title: 'VIGNETTE', on: false,
+    choice: { id: 'mode', label: 'MODE', options: ['CORNERS', 'SIDES'], def: 0 },
+    params: [
+      { id: 'center', label: 'CENTER ON', options: ['CANVAS', 'LAYER'], def: 0, own: true, rand: false },
+      { id: 'tl', label: 'TOP LEFT', min: 0, max: 100, def: 80, show: [0], rand: [0, 100] },
+      { id: 'tr', label: 'TOP RIGHT', min: 0, max: 100, def: 80, show: [0], rand: [0, 100] },
+      { id: 'bl', label: 'BOTTOM LEFT', min: 0, max: 100, def: 80, show: [0], rand: [0, 100] },
+      { id: 'br', label: 'BOTTOM RIGHT', min: 0, max: 100, def: 80, show: [0], rand: [0, 100] },
+      { id: 'top', label: 'TOP', min: 0, max: 100, def: 80, show: [1], rand: [0, 100] },
+      { id: 'bottom', label: 'BOTTOM', min: 0, max: 100, def: 80, show: [1], rand: [0, 100] },
+      { id: 'left', label: 'LEFT', min: 0, max: 100, def: 80, show: [1], rand: [0, 100] },
+      { id: 'right', label: 'RIGHT', min: 0, max: 100, def: 80, show: [1], rand: [0, 100] },
+      { id: 'size', label: 'SIZE', min: 1, max: 100, def: 45, rand: [20, 70] },
+      { id: 'soft', label: 'SOFTNESS', min: 0, max: 100, def: 100, rand: [30, 100] },
+      { id: 'color', label: 'COLOR', color: true, def: '#000000', rand: false },
+    ],
+  },
+  {
     id: 'vhs', title: 'VHS', on: false, seed: true, group: 'ANALOG',
     params: [
       { id: 'tracking', label: 'TRACKING', min: 0, max: 100, def: 30, rand: [5, 70] },
@@ -208,6 +226,8 @@ const FX_DEFS = [
   {
     id: 'crt', title: 'CRT', on: false,
     params: [
+      { id: 'center', label: 'CENTER ON', options: ['CANVAS', 'LAYER'], def: 0, own: true, rand: false },
+      { id: 'lines', label: 'LINES', options: ['VERTICAL', 'HORIZONTAL'], def: 0, rand: false },
       { id: 'curve', label: 'CURVATURE', min: 0, max: 100, def: 30, rand: [10, 60] },
       { id: 'mask', label: 'SHADOW MASK', min: 0, max: 100, def: 25, rand: [10, 50] },
       { id: 'maskSize', label: 'MASK SIZE', min: 1, max: 20, def: 3, rand: [1, 6] },
@@ -777,17 +797,52 @@ void main() {
   outColor = c;
 }`;
 
+// The rectangle an effect is centred on: the whole canvas, or one layer's own
+// box, which can be turned. `local` runs -1..1 across it, y up.
+const BOX = `
+uniform vec2 boxC, boxH, boxR; // centre and half size in px, cos/sin of its turn
+vec2 toBox(vec2 px) { vec2 d = px - boxC; return vec2(d.x * boxR.x - d.y * boxR.y, d.x * boxR.y + d.y * boxR.x); }
+vec2 fromBox(vec2 b) { return boxC + vec2(b.x * boxR.x + b.y * boxR.y, b.y * boxR.x - b.x * boxR.y); }
+`;
+
+const FS_VIGNETTE = BOX + `
+uniform float mode, size, soft;
+uniform vec3 color;
+uniform vec2 left, right; // corners: (top, bottom) strength; sides: (that side, top / bottom)
+float fall(float d) {
+  float edge = size * (1.0 - soft);
+  return 1.0 - smoothstep(edge, max(size, edge + 1.0), d);
+}
+void main() {
+  vec4 c = texture(src, uv);
+  // distances in px from the box's left/bottom and right/top edges
+  vec2 b = toBox(uv * res);
+  vec2 lo = max(b + boxH, 0.0), hi = max(boxH - b, 0.0);
+  float k;
+  if (mode < 0.5) {
+    k = (1.0 - left.x * fall(length(vec2(lo.x, hi.y)))) * (1.0 - left.y * fall(length(lo)))
+      * (1.0 - right.x * fall(length(hi))) * (1.0 - right.y * fall(length(vec2(hi.x, lo.y))));
+  } else {
+    k = (1.0 - left.x * fall(lo.x)) * (1.0 - right.x * fall(hi.x))
+      * (1.0 - left.y * fall(hi.y)) * (1.0 - right.y * fall(lo.y));
+  }
+  outColor = vec4(mix(color * c.a, c.rgb, k), c.a);
+}`;
+
 // Last pass, straight to the canvas: CRT when on, otherwise a copy.
-const FS_PRESENT = `
-uniform float on, curve, mask, maskSize, vig, opaque;
+const FS_PRESENT = BOX + `
+uniform float on, curve, mask, maskSize, vig, opaque, own, lines;
 void main() {
   if (on < 0.5) { outColor = texture(src, uv); return; }
-  vec2 cc = uv * 2.0 - 1.0;
+  vec2 b = toBox(uv * res);
+  vec2 cc = own > 0.5 ? b / boxH : uv * 2.0 - 1.0;
   cc *= 1.0 + curve * cc.yx * cc.yx;
   vec2 q = cc * 0.5 + 0.5;
   if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) { outColor = vec4(0.0, 0.0, 0.0, opaque); return; }
-  vec4 c = texture(src, q);
-  float col = mod(floor(gl_FragCoord.x / maskSize), 3.0);
+  vec4 c = texture(src, own > 0.5 ? fromBox(cc * boxH) / res : q);
+  // the lines sit still on the canvas, or on the layer when it has its own screen
+  vec2 m0 = own > 0.5 ? vec2(b.x + boxH.x, boxH.y - b.y) : vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+  float col = mod(floor((lines > 0.5 ? m0.y : m0.x) / maskSize), 3.0);
   vec3 m = col < 0.5 ? vec3(1.0, 0.0, 0.0) : col < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
   c.rgb *= mix(vec3(1.0), m * 1.5 + 0.5, mask);
   c.rgb *= clamp(1.0 - vig * pow(dot(cc, cc) * 0.5, 1.5) * 1.6, 0.0, 1.0);
@@ -868,7 +923,7 @@ function initGL() {
     fragment: program(FS_FRAGMENT), databend: program(FS_DATABEND), mosh: program(FS_MOSH),
     sort: program(FS_SORT), posterize: program(FS_POSTERIZE), bend: program(FS_BEND),
     feedback: program(FS_FEEDBACK), vhs: program(FS_VHS), interfere: program(FS_INTERFERE),
-    present: program(FS_PRESENT),
+    present: program(FS_PRESENT), vignette: program(FS_VIGNETTE),
   };
   // JPEG needs float render targets for its DCT coefficients
   if (gl.getExtension('EXT_color_buffer_float')) {
@@ -962,7 +1017,9 @@ function pass(prog, input, target, w, h, set, orig = null) {
 
 // Runs one FX chain over `source` (a W x H canvas). The result is left on glc.
 // `key` is the layer's colour key ({ on, color, bias, soft }), applied first.
-function runFx(fx, source, W, H, key = null, opaque = false) {
+// `box` is the layer's visible box in px ({ x, y } centre, hw, hh half size, a
+// its turn), for the effects that can centre on it.
+function runFx(fx, source, W, H, key = null, opaque = false, box = null) {
   const long = Math.max(W, H);
   setGLSize(W, H);
   gl.bindTexture(gl.TEXTURE_2D, srcTex);
@@ -972,6 +1029,13 @@ function runFx(fx, source, W, H, key = null, opaque = false) {
 
   let input = srcTex;
   let ping = 0;
+  // what a centred effect is centred on: the canvas, or `box` if it asks for it
+  const boxOf = (f) => (box && f.center ? box : { x: W / 2, y: H / 2, hw: W / 2, hh: H / 2, a: 0 });
+  const setBox = (P, b) => {
+    uni(P, 'boxC', b.x, H - b.y);
+    uni(P, 'boxH', b.hw, b.hh);
+    uni(P, 'boxR', Math.cos(b.a), Math.sin(b.a));
+  };
   const step = (prog, set) => {
     pass(prog, input, fb[ping], W, H, set);
     input = fb[ping].tex;
@@ -1150,6 +1214,18 @@ function runFx(fx, source, W, H, key = null, opaque = false) {
     uni(P, 'hueStep', (f.hue / 100) * (Math.PI / 3));
     uni(P, 'mode', f.mode);
   });
+  run('vignette', null, (P, f) => {
+    const b = boxOf(f);
+    setBox(P, b);
+    const hex = parseInt(f.color.slice(1), 16);
+    const v = (f.mode ? [f.left, f.top, f.right, f.bottom] : [f.tl, f.bl, f.tr, f.br]).map((n) => n / 100);
+    uni(P, 'mode', f.mode);
+    uni(P, 'left', v[0], v[1]);
+    uni(P, 'right', v[2], v[3]);
+    uni(P, 'size', (f.size / 100) * 2 * Math.min(b.hw, b.hh)); // 50 reaches the middle of the short side
+    uni(P, 'soft', f.soft / 100);
+    uni(P, 'color', ((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+  });
   const unitPx = Math.max(1, long / 1200);
   run('vhs', null, (P, f) => {
     uni(P, 'tracking', (f.tracking / 100) * long * 0.08);
@@ -1192,6 +1268,9 @@ function runFx(fx, source, W, H, key = null, opaque = false) {
   const PP = progs.present;
   pass(PP, input, null, W, H, () => {
     uni(PP, 'on', crt.on ? 1 : 0);
+    uni(PP, 'own', box && crt.center ? 1 : 0);
+    uni(PP, 'lines', crt.lines);
+    setBox(PP, boxOf(crt));
     uni(PP, 'curve', (crt.curve / 100) * 0.3);
     uni(PP, 'mask', crt.mask / 100);
     uni(PP, 'maskSize', Math.max(1, crt.maskSize * (long / 2000)));
@@ -1227,7 +1306,7 @@ function renderAt(s) {
       lctx.imageSmoothingEnabled = true;
       lctx.imageSmoothingQuality = 'high';
       drawLayer(lctx, l, s);
-      runFx(fxOn ? l.fx : NO_FX, lc, W, H, l.key);
+      runFx(fxOn ? l.fx : NO_FX, lc, W, H, l.key, false, layerBox(l, s));
       vctx.globalCompositeOperation = l.blend;
       vctx.globalAlpha = l.opacity / 100;
       vctx.drawImage(glc, 0, 0);
@@ -1268,6 +1347,20 @@ function drawLayer(ctx, l, s) {
   ctx.restore();
 }
 
+// The visible (trimmed) box of layer l in px at scale s, for effects centred on it.
+function layerBox(l, s) {
+  const [sx, sy, sw, sh] = trimRect(l);
+  const dx = (sx + sw / 2 - l.w / 2) * l.scale, dy = (sy + sh / 2 - l.h / 2) * l.scale;
+  const a = (l.rot * Math.PI) / 180;
+  return {
+    x: (l.x + (l.w * l.scale) / 2 + dx * Math.cos(a) - dy * Math.sin(a)) * s,
+    y: (l.y + (l.h * l.scale) / 2 + dx * Math.sin(a) + dy * Math.cos(a)) * s,
+    hw: Math.max(0.5, (sw * l.scale * s) / 2),
+    hh: Math.max(0.5, (sh * l.scale * s) / 2),
+    a,
+  };
+}
+
 // Doc point -> bitmap pixel of layer l (undoes position, scale, rotation).
 function docToLayer(l, px, py) {
   const dx = px - (l.x + (l.w * l.scale) / 2), dy = py - (l.y + (l.h * l.scale) / 2);
@@ -1293,23 +1386,39 @@ function requestRender() {
 
 const stage = $('stage');
 
-function fitCanvas() {
-  const { doc } = state;
-  if (!doc) return;
-  const r = stage.getBoundingClientRect();
-  const pad = 24;
-  const k = Math.min((r.width - pad) / doc.w, (r.height - pad) / doc.h);
-  const kk = Math.max(k, 0.01);
-  view.style.width = Math.max(1, Math.floor(doc.w * kk)) + 'px';
-  view.style.height = Math.max(1, Math.floor(doc.h * kk)) + 'px';
-  $('viewReadout').textContent = 'VIEW:' + Math.round(kk * 100) + '%';
-  const long = Math.max(doc.w, doc.h);
-  const dpr = window.devicePixelRatio || 1;
-  state.previewScale = Math.min(1, kk * dpr, PREVIEW_MAX / long, maxDim / long);
-  requestRender();
-}
+// While a layer or shape is being dragged the view holds still: the drag is
+// measured from where the canvas was when it started. This listener has to be
+// added before the viewer's own.
+stage.addEventListener('wheel', (e) => {
+  if (state.doc) closeMenu(); // see menu.js
+  if (state.doc && !drag && !sk) return; // sk: see sketch.js
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, { passive: false });
 
-new ResizeObserver(fitCanvas).observe(stage);
+// Pinch to zoom, two-finger scroll to pan (viewer.js, from the design system).
+const viewer = MeowViewer.bind(stage, {
+  content: view,
+  size: () => (state.doc ? [state.doc.w, state.doc.h] : [1920, 1080]),
+  fit: $('viewFit'),
+  onMove: (k) => { if (state.doc) $('viewReadout').textContent = 'VIEW:' + Math.round(k * 100) + '%'; },
+  onSettle: (k) => {
+    const { doc } = state;
+    if (!doc) return;
+    const long = Math.max(doc.w, doc.h);
+    const dpr = window.devicePixelRatio || 1;
+    state.previewScale = Math.min(1, k * dpr, PREVIEW_MAX / long, maxDim / long);
+    requestRender();
+  },
+});
+
+// A newly opened document starts fitted; the same one keeps its zoom.
+let fittedDoc = null;
+function fitCanvas() {
+  if (state.doc === fittedDoc) { viewer.layout(); return; }
+  fittedDoc = state.doc;
+  viewer.fit();
+}
 
 /* ------------------------------------------------------------------
    UI helpers
@@ -1363,6 +1472,19 @@ function makeToggle(label, get, set, after) {
 }
 
 // A dropdown flanked by [<] [>] to step through the options (wraps around).
+// A colour field: one input holding '#rrggbb'.
+function makeColor(label, get, set) {
+  const f = el('div', 'field');
+  const c = el('input');
+  c.type = 'color';
+  c.setAttribute('aria-label', label);
+  c.addEventListener('input', () => { set(c.value); requestRender(); });
+  f.append(el('span', null, label), c);
+  const update = () => { c.value = get(); };
+  update();
+  return { el: f, update };
+}
+
 function makePicker(label, options, get, set, after) {
   const f = el('div', 'field');
   f.append(el('span', null, label));
@@ -1453,7 +1575,8 @@ function buildFx() {
     const syncSec = () => {
       sec.classList.toggle('fx-off', !f().on);
       for (const { p, ui } of sliders) {
-        if (p.show) ui.el.hidden = !p.show.includes(f()[d.choice.id]);
+        // the master has no layer to centre on
+        ui.el.hidden = !!(p.show && !p.show.includes(f()[d.choice.id])) || !!(p.own && state.fxTab === 'master');
       }
     };
     const t = makeToggle('ENABLED', () => f().on, (v) => (f().on = v), () => {
@@ -1475,7 +1598,10 @@ function buildFx() {
         body.append(w.el);
         continue;
       }
-      const s = makeSlider(p, () => f()[p.id], (v) => { f()[p.id] = v; renderLayerList(); });
+      const get = () => f()[p.id], set = (v) => { f()[p.id] = v; renderLayerList(); };
+      const s = p.options ? makePicker(p.label, p.options, get, set)
+        : p.color ? makeColor(p.label, get, set)
+        : makeSlider(p, get, set);
       parts.push(s);
       sliders.push({ p, ui: s });
       body.append(s.el);
@@ -1911,6 +2037,7 @@ function refreshAll() {
   view.hidden = !has;
   $('stageEmpty').hidden = has;
   $('export').disabled = !has;
+  $('viewFit').disabled = !has;
   $('docReadout').textContent = has ? `DOC:${state.doc.w}x${state.doc.h}` : 'DOC:--';
   $('saveProject').disabled = !has;
   if (!has) $('viewReadout').textContent = 'VIEW:--';
