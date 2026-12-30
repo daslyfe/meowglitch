@@ -29,6 +29,17 @@ const BLEND_LABEL = Object.fromEntries(BLENDS.map(([l, v]) => [v, l]));
 // Blur modes, in the order they appear in the MODE picker.
 const BLUR = { GAUSSIAN: 0, LENS: 1, MOTION: 2, ZOOM: 3, SPIN: 4, TILT: 5 };
 
+// Digitized modes, in the order they appear in the MODE picker.
+const DIGI = { CONSOLE: 0, EGA: 1, CGA: 2, HIGH: 3 };
+const PAL_EGA = [
+  0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa,
+  0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff,
+];
+const PAL_CGA = [
+  [0x000000, 0x55ffff, 0xff55ff, 0xffffff],
+  [0x000000, 0x55ff55, 0xff5555, 0xffff55],
+];
+
 // Every pixel-sized value is relative to the canvas's long edge, so the
 // preview and the full-size export look the same.
 const FX_DEFS = [
@@ -130,6 +141,17 @@ const FX_DEFS = [
     params: [
       { id: 'levels', label: 'LEVELS', min: 2, max: 32, def: 6, rand: [2, 10] },
       { id: 'dither', label: 'DITHER', min: 0, max: 100, def: 0, rand: [0, 100] },
+    ],
+  },
+  {
+    id: 'digi', title: 'DIGITIZED', on: false,
+    choice: { id: 'mode', label: 'MODE', options: ['CONSOLE', 'EGA', 'CGA', 'HIGH COLOR'], def: 0 },
+    params: [
+      { id: 'width', label: 'RESOLUTION', min: 80, max: 640, def: 320, rand: [120, 400] },
+      { id: 'colors', label: 'COLORS', min: 4, max: 64, def: 32, show: [DIGI.CONSOLE], rand: [8, 64] },
+      { id: 'cga', label: 'PALETTE', options: ['CYAN/MAGENTA', 'GREEN/RED'], def: 0, show: [DIGI.CGA], rand: false },
+      { id: 'dither', label: 'DITHER', min: 0, max: 100, def: 80, rand: [30, 100] },
+      { id: 'pattern', label: 'PATTERN', options: ['ORDERED', 'NOISE'], def: 0, rand: false },
     ],
   },
   {
@@ -702,6 +724,70 @@ void main() {
   outColor = vec4(clamp(c, 0.0, 1.0) * s.a, s.a);
 }`;
 
+// Digitized runs on a small grid in the corner of the targets, one texel per
+// fat pixel with row 0 at the top: A averages the image down to it, B reduces
+// its colours, C scales it back up.
+const FS_DIGI_A = `
+uniform float cell;
+uniform vec2 full; // image size, px
+void main() {
+  vec2 o = floor(gl_FragCoord.xy) * cell;
+  int n = int(clamp(ceil(cell), 1.0, 8.0));
+  vec4 acc = vec4(0.0);
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+    vec2 p = min(o + (vec2(x, y) + 0.5) / float(n) * cell, full - 0.5);
+    acc += texture(src, vec2(p.x, full.y - p.y) / full);
+  }
+  outColor = acc / float(n * n);
+}`;
+
+const FS_DIGI_B = `
+uniform float count, dither, noisy; // count 0: 16-bit colour, no palette
+uniform vec3 pal[64];
+const float B4[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+const vec3 W = vec3(0.75, 1.0, 0.6); // how much each channel counts in a match
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec4 s = texelFetch(src, q, 0);
+  if (s.a <= 0.0) { outColor = s; return; }
+  vec3 c = clamp(s.rgb / s.a, 0.0, 1.0);
+  float thr = noisy > 0.5 ? hash(vec2(q) + 0.5) : (B4[(q.y % 4) * 4 + q.x % 4] + 0.5) / 16.0;
+  int n = int(count);
+  if (n == 0) {
+    vec3 L = vec3(31.0, 63.0, 31.0);
+    c = floor(c * L + 0.5 + (thr - 0.5) * dither) / L;
+  } else {
+    // The pair of colours whose mix lands closest to c. The mix's own contrast
+    // counts against it: in full that always gives the nearest single colour,
+    // so easing it off is what brings the dither in.
+    float rough = mix(1.0, 0.08, dither);
+    vec3 best = pal[0];
+    float err = 1e9;
+    for (int i = 0; i < n; i++) {
+      vec3 a = (c - pal[i]) * W;
+      float e = dot(a, a);
+      if (e < err) { err = e; best = pal[i]; }
+      for (int j = i + 1; j < n; j++) {
+        vec3 d = (pal[j] - pal[i]) * W;
+        float dd = dot(d, d);
+        float r = clamp(dot(a, d) / max(dd, 1e-6), 0.0, 1.0);
+        vec3 m = a - d * r;
+        e = dot(m, m) + rough * r * (1.0 - r) * dd;
+        if (e < err) { err = e; best = r > (dither > 0.0 ? thr : 0.5) ? pal[j] : pal[i]; }
+      }
+    }
+    c = best;
+  }
+  outColor = vec4(clamp(c, 0.0, 1.0) * s.a, s.a);
+}`;
+
+const FS_DIGI_C = `
+uniform float cell;
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+  outColor = texelFetch(src, ivec2(floor(p / cell)), 0);
+}`;
+
 const FS_BEND = `
 uniform float bands, density, seed;
 void main() {
@@ -922,6 +1008,7 @@ function initGL() {
     final: program(FS_FINAL), wave: program(FS_WAVE), displace: program(FS_DISPLACE),
     fragment: program(FS_FRAGMENT), databend: program(FS_DATABEND), mosh: program(FS_MOSH),
     sort: program(FS_SORT), posterize: program(FS_POSTERIZE), bend: program(FS_BEND),
+    digiA: program(FS_DIGI_A), digiB: program(FS_DIGI_B), digiC: program(FS_DIGI_C),
     feedback: program(FS_FEEDBACK), vhs: program(FS_VHS), interfere: program(FS_INTERFERE),
     present: program(FS_PRESENT), vignette: program(FS_VIGNETTE),
   };
@@ -1013,6 +1100,54 @@ function pass(prog, input, target, w, h, set, orig = null) {
   uni(prog, 'res', w, h);
   set();
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Up to `n` colours that suit the RGBA pixels in `px` (premultiplied), by median
+// cut, snapped to a 16-bit console's 8 steps per channel. Flat r, g, b in 0..1.
+function consolePalette(px, n) {
+  const hist = new Uint32Array(32768); // 5 bits per channel
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    if (a < 8) continue;
+    const q = (v) => Math.min(31, Math.floor((v / a) * 32));
+    hist[(q(px[i]) << 10) | (q(px[i + 1]) << 5) | q(px[i + 2])]++;
+  }
+  const chan = (k, c) => (k >> (10 - c * 5)) & 31;
+  const makeBox = (keys) => {
+    let total = 0, axis = 0, range = -1;
+    for (const k of keys) total += hist[k];
+    for (let c = 0; c < 3; c++) {
+      let lo = 31, hi = 0;
+      for (const k of keys) { const v = chan(k, c); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (hi - lo > range) { range = hi - lo; axis = c; }
+    }
+    const rgb = [0, 1, 2].map((c) => {
+      let sum = 0;
+      for (const k of keys) sum += chan(k, c) * hist[k];
+      return Math.round((sum / total / 31) * 7) / 7;
+    });
+    // the root keeps big flat areas from taking every colour
+    return { keys, total, axis, rgb, score: range * Math.sqrt(total) };
+  };
+  const all = [];
+  for (let k = 0; k < hist.length; k++) if (hist[k]) all.push(k);
+  if (!all.length) return [0, 0, 0];
+
+  const boxes = [makeBox(all)];
+  // Boxes can snap to the same colour, so count the colours, not the boxes. The
+  // cap is for images that don't have n colours to give.
+  const colours = () => new Map(boxes.map((b) => [b.rgb.join(), b.rgb]));
+  while (colours().size < n && boxes.length < n * 6) {
+    let at = 0;
+    boxes.forEach((b, i) => { if (b.score > boxes[at].score) at = i; });
+    const b = boxes[at];
+    if (b.score <= 0) break;
+    b.keys.sort((x, y) => chan(x, b.axis) - chan(y, b.axis));
+    let cut = 0, sum = 0;
+    while (cut < b.keys.length - 1 && (cut === 0 || sum < b.total / 2)) sum += hist[b.keys[cut++]];
+    boxes.splice(at, 1, makeBox(b.keys.slice(0, cut)), makeBox(b.keys.slice(cut)));
+  }
+  return [...colours().values()].flat();
 }
 
 // Runs one FX chain over `source` (a W x H canvas). The result is left on glc.
@@ -1171,6 +1306,37 @@ function runFx(fx, source, W, H, key = null, opaque = false, box = null) {
     uni(P, 'mode', f.mode);
     uni(P, 'cellSize', Math.max(1, Math.round(long / 1500)));
   });
+
+  const dg = fx.digi;
+  if (dg.on) {
+    const cell = Math.max(1, long / dg.width);
+    const gw = Math.ceil(W / cell), gh = Math.ceil(H / cell);
+    const small = fb[ping], other = fb[ping ^ 1];
+    pass(progs.digiA, input, small, gw, gh, () => {
+      uni(progs.digiA, 'cell', cell);
+      uni(progs.digiA, 'full', W, H);
+    });
+    let pal = [];
+    if (dg.mode === DIGI.CONSOLE) {
+      const px = new Uint8Array(gw * gh * 4);
+      gl.readPixels(0, 0, gw, gh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      pal = consolePalette(px, dg.colors);
+    } else if (dg.mode !== DIGI.HIGH) {
+      const hexes = dg.mode === DIGI.EGA ? PAL_EGA : PAL_CGA[dg.cga];
+      pal = hexes.flatMap((h) => [(h >> 16) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255]);
+    }
+    pass(progs.digiB, small.tex, other, gw, gh, () => {
+      const P = progs.digiB;
+      uni(P, 'count', pal.length / 3);
+      uni(P, 'dither', dg.dither / 100);
+      uni(P, 'noisy', dg.pattern);
+      if (pal.length) gl.uniform3fv(gl.getUniformLocation(P.p, 'pal'), pal);
+    });
+    pass(progs.digiC, other.tex, small, W, H, () => uni(progs.digiC, 'cell', cell));
+    input = small.tex;
+    ping ^= 1;
+  }
+
   run('bend', null, (P, f) => {
     uni(P, 'bands', f.bands);
     uni(P, 'density', f.density / 100);

@@ -78,7 +78,7 @@ Modules run top to bottom in this order.
 | Tone | **Color**: primaries-style grade with temp, tint, contrast, pivot, mid/detail, lift / gamma / gain / offset colour wheels, colour boost, shadows, highlights, saturation, hue and lum mix |
 | Displacement | **Wave** (sine, square, triangle, saw, noise), **Displace** (luma, noise, blocks), **Slice**, **Fragment** |
 | Corruption | **Databend** (byte-stream shifts and channel rotation), **Datamosh**, **JPEG** (real 8x8 DCT with quantisation and corrupted blocks), **Pixel Sort** |
-| Color | **Posterize** (with ordered dither), **Circuit Bend** |
+| Color | **Posterize** (with ordered dither), **Digitized** (photos as old games showed them: 16-bit console, EGA, CGA or 16-bit high colour, on a low-resolution grid with ordered or noise dither), **Circuit Bend** |
 | Optics | **Blur** (gaussian, lens, motion, zoom, spin, tilt-shift), **Feedback**, **Vignette** (corners or sides, each with its own amount, in any colour) |
 | Analog | **VHS**, **Interference**, **Chromatic Aberration**, **Scanlines**, **Grain**, **CRT** (vertical or horizontal lines) |
 
