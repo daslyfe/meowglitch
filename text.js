@@ -33,11 +33,90 @@ const TEXT_MAX_PX = 16e6; // keep the text bitmap inside canvas limits
 const measureCtx = document.createElement('canvas').getContext('2d');
 const fontCss = (t, size) => `${size}px "${t.font}", monospace`;
 
+// The rows a textarea shows its value as: typed line breaks plus the places
+// where it wraps long lines. Laid out in a hidden copy with the same metrics.
+function boxRows(ta) {
+  const paras = ta.value.split('\n');
+  if (!ta.clientWidth) return paras;
+  const cs = getComputedStyle(ta);
+  const box = el('div');
+  for (const k of ['font', 'letterSpacing', 'wordSpacing', 'tabSize', 'padding', 'wordBreak', 'lineBreak']) box.style[k] = cs[k];
+  Object.assign(box.style, {
+    position: 'fixed', left: '0', top: '0', visibility: 'hidden', border: '0', boxSizing: 'border-box',
+    width: ta.clientWidth + 'px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+  });
+  document.body.append(box);
+  const range = document.createRange();
+  const rows = [];
+  for (const para of paras) {
+    const node = document.createTextNode(para);
+    box.replaceChildren(node);
+    let start = 0, i = 0, top = null;
+    for (const ch of para) {
+      range.setStart(node, i);
+      range.setEnd(node, i + ch.length);
+      const rc = [...range.getClientRects()].pop();
+      if (rc && top !== null && rc.top > top + 2) {
+        rows.push(para.slice(start, i).trimEnd()); // the space it wrapped at
+        start = i;
+      }
+      if (rc) top = rc.top;
+      i += ch.length;
+    }
+    rows.push(para.slice(start));
+  }
+  box.remove();
+  return rows;
+}
+
+// Caption bars: a box behind each line, joined into one rounded shape where
+// lines touch. Rows are { l, r, t, b }; empty lines (null) break the shape.
+function drawBars(x, rows, radius) {
+  const groups = [];
+  let prev = null;
+  for (const row of rows) {
+    if (row && prev && prev.b >= row.t) {
+      prev.b = row.t = (prev.b + row.t) / 2;
+      groups[groups.length - 1].push(row);
+    } else if (row) groups.push([row]);
+    prev = row;
+  }
+  x.beginPath();
+  for (const g of groups) {
+    const rad = Math.min(radius, ...g.map((q) => (q.b - q.t) / 2));
+    // steps too small to round are evened out to the wider line
+    for (let moved = true; moved;) {
+      moved = false;
+      for (let i = 1; i < g.length; i++) {
+        const a = g[i - 1], b = g[i];
+        if (a.l !== b.l && Math.abs(a.l - b.l) < rad * 2) { a.l = b.l = Math.min(a.l, b.l); moved = true; }
+        if (a.r !== b.r && Math.abs(a.r - b.r) < rad * 2) { a.r = b.r = Math.max(a.r, b.r); moved = true; }
+      }
+    }
+    // clockwise outline: down the right side, back up the left
+    const pts = [
+      ...g.flatMap((q) => [[q.r, q.t], [q.r, q.b]]),
+      ...[...g].reverse().flatMap((q) => [[q.l, q.b], [q.l, q.t]]),
+    ].filter((p, i, all) => {
+      const a = all[(i + all.length - 1) % all.length], b = all[(i + 1) % all.length];
+      return !(a[0] === p[0] && p[0] === b[0]); // drop points along a straight side
+    });
+    const last = pts[pts.length - 1];
+    x.moveTo((last[0] + pts[0][0]) / 2, (last[1] + pts[0][1]) / 2);
+    pts.forEach((p, i) => {
+      const n = pts[(i + 1) % pts.length];
+      x.arcTo(p[0], p[1], n[0], n[1], rad);
+    });
+    x.closePath();
+  }
+  x.fill();
+}
+
 // Draws the text into a fresh canvas at up to 2x, and keeps the layer's
 // centre where it was.
 function drawText(l) {
   const t = l.text;
-  const lines = t.content.split('\n');
+  const lines = (t.wrap && t.rows) || t.content.split('\n');
   measureCtx.font = fontCss(t, t.size);
   measureCtx.letterSpacing = t.spacing + 'px';
   const widths = lines.map((s) => measureCtx.measureText(s).width);
@@ -45,7 +124,8 @@ function drawText(l) {
   const asc = m.fontBoundingBoxAscent ?? t.size * 0.8;
   const desc = m.fontBoundingBoxDescent ?? t.size * 0.25;
   const lineH = (t.size * t.lineHeight) / 100;
-  const pad = Math.ceil(t.size * 0.3 + t.outline);
+  const barPad = t.bar ? (t.size * (t.barPad ?? 25)) / 100 : 0; // sides; half that above and below
+  const pad = Math.ceil(t.size * 0.3 + t.outline + barPad);
   const w = Math.max(1, Math.ceil(Math.max(0, ...widths) + pad * 2));
   const h = Math.max(1, Math.ceil(asc + desc + lineH * (lines.length - 1) + pad * 2));
   const r = Math.max(0.25, Math.min(2, Math.sqrt(TEXT_MAX_PX / (w * h)), 8192 / Math.max(w, h)));
@@ -60,6 +140,15 @@ function drawText(l) {
   x.textBaseline = 'alphabetic';
   x.textAlign = t.align;
   const ax = t.align === 'left' ? pad : t.align === 'right' ? w - pad : w / 2;
+  if (t.bar) {
+    x.fillStyle = t.barColor || '#000000';
+    drawBars(x, lines.map((s, i) => {
+      if (!s.trim()) return null;
+      const left = t.align === 'left' ? pad : t.align === 'right' ? w - pad - widths[i] : (w - widths[i]) / 2;
+      const y = pad + asc + i * lineH;
+      return { l: left - barPad, r: left + widths[i] + barPad, t: y - asc - barPad / 2, b: y + desc + barPad / 2 };
+    }), (t.size * (t.barRound ?? 25)) / 100);
+  }
   lines.forEach((s, i) => {
     const y = pad + asc + i * lineH;
     if (t.outline > 0) {
@@ -105,6 +194,7 @@ function addTextLayer() {
   l.text = {
     content: 'MEOW', font: FONTS[0].family, size: Math.round(Math.min(state.doc.w, state.doc.h) / 5),
     color: '#ffffff', align: 'center', lineHeight: 110, spacing: 0, outline: 0, outlineColor: '#000000',
+    wrap: true, bar: false, barColor: '#000000', barPad: 25, barRound: 25,
   };
   drawText(l);
   centerLayer(l);
@@ -167,7 +257,16 @@ const textUI = (() => {
   ta.rows = 3;
   ta.spellcheck = false;
   ta.setAttribute('aria-label', 'Text');
-  ta.addEventListener('input', edit((t) => (t.content = ta.value)));
+  ta.addEventListener('input', edit((t) => {
+    t.content = ta.value;
+    t.rows = t.wrap ? boxRows(ta) : null;
+  }));
+
+  const toggle = (label, key, fn) => makeToggle(label, () => !!T()?.[key], (v) => { const t = T(); if (t) t[key] = v; }, edit(fn || (() => {})));
+  const wrap = toggle('WRAP LIKE THE BOX', 'wrap', (t) => (t.rows = t.wrap ? boxRows(ta) : null));
+  wrap.el.title = 'Lines that wrap in the box also break on the canvas; off, only Enter breaks a line';
+  const bar = toggle('COLOR BAR', 'bar');
+  bar.el.title = 'A solid bar behind each line, like a caption';
 
   const font = makePicker('FONT', FONTS.map((f) => f.label),
     () => Math.max(0, FONTS.findIndex((f) => f.family === T()?.font)),
@@ -198,13 +297,18 @@ const textUI = (() => {
     c.setAttribute('aria-label', label);
     c.addEventListener('input', edit((t) => (t[key] = c.value)));
     f.append(c);
-    return { el: f, update: () => { if (T()) c.value = T()[key]; } };
+    return { el: f, update: () => { if (T()) c.value = T()[key] || '#000000'; } };
   };
   const color = colour('COLOR', 'color');
   const outlineColor = colour('OUTLINE COLOR', 'outlineColor');
 
-  root.append(ta, font.el, loadRow, size.el, color.el, align.el, lineH.el, spacing.el, outline.el, outlineColor.el);
-  const parts = [font, size, color, align, lineH, spacing, outline, outlineColor];
+  const barColor = colour('BAR COLOR', 'barColor');
+  const barPad = slider({ label: 'BAR PADDING %', min: 0, max: 100, def: 25 }, 'barPad');
+  const barRound = slider({ label: 'BAR ROUNDNESS %', min: 0, max: 100, def: 25 }, 'barRound');
+
+  root.append(ta, wrap.el, font.el, loadRow, size.el, color.el, align.el, lineH.el, spacing.el, outline.el, outlineColor.el,
+    bar.el, barColor.el, barPad.el, barRound.el);
+  const parts = [font, size, color, align, lineH, spacing, outline, outlineColor, wrap, bar, barColor, barPad, barRound];
 
   return {
     update() {
